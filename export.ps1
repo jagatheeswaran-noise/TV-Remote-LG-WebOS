@@ -20,7 +20,7 @@ if (-not (Test-Path "$sifli_sdk_path/tools/sifli_sdk_tools.py") -or
     exit 1
 }
 
-$sdk_exports = python "$sifli_sdk_path/tools/activate.py" --export
+$sdk_exports = & "C:\Users\tanmay.pawar\.sifli\python_env\sifli-sdk2.4_py3.13_env\Scripts\python.exe" "$sifli_sdk_path/tools/activate.py" --export
 # The dot sourcing is added here in PowerShell since
 # Win PSAnalyzer complains about using `Invoke-Expression` command
 . $sdk_exports

@@ -9,6 +9,7 @@
 #include <board.h>
 #include <string.h>
 #include <stdlib.h>
+#include <drv_gpio.h>
 
 #include "bf0_ble_gap.h"
 #include "bf0_sibles.h"
@@ -19,39 +20,7 @@
 #define LOG_TAG "ble_app"
 #include "log.h"
 
-#ifdef BT_FINSH
-    #include "bts2_app_interface.h"
-#endif
-
-enum ble_app_att_list
-{
-    BLE_APP_SVC,
-    BLE_APP_CHAR,
-    BLE_APP_CHAR_VALUE,
-    BLE_APP_CLIENT_CHAR_CONFIG_DESCRIPTOR,
-    BLE_APP_ATT_NB
-};
-
-#define app_svc_uuid { \
-    0x73, 0x69, 0x66, 0x6c, \
-    0x69, 0x5f, 0x61, 0x70, \
-    0x70, 0x00, 0x00, 0x00, \
-    0x00, 0x00, 0x00, 0x00 \
-};
-
-#define app_chara_uuid { \
-    0x73, 0x69, 0x66, 0x6c, \
-    0x69, 0x5f, 0x61, 0x70, \
-    0x70, 0x01, 0x00, 0x00, \
-    0x00, 0x00, 0x00, 0x00 \
-}
-
-#define SERIAL_UUID_16(x) {((uint8_t)(x&0xff)),((uint8_t)(x>>8))}
-/* 24 * 1.25 = 30ms */
-#define BLE_APP_HIGH_PERFORMANCE_INTERVAL (24)
-#define BLE_APP_TIMEOUT_INTERVAL (5000)
-
-typedef struct
+typedef struct app_env_t
 {
     uint8_t is_power_on;
     uint8_t conn_idx;
@@ -73,6 +42,68 @@ typedef struct
     rt_timer_t write_time_handle;
     rt_mailbox_t mb_handle;
 } app_env_t;
+static app_env_t *ble_app_get_env(void);
+static void button_press_callback(void);
+
+#ifdef BT_FINSH
+    #include "bts2_app_interface.h"
+#endif
+
+/* Button component definitions */
+#define BUTTON_PIN BSP_KEY1_PIN  // Use the board's defined key pin
+static rt_thread_t button_thread = RT_NULL;
+
+enum ble_app_att_list
+{
+    BLE_APP_SVC,
+    BLE_APP_CHAR,
+    BLE_APP_CHAR_VALUE,
+    BLE_APP_CLIENT_CHAR_CONFIG_DESCRIPTOR,
+    BLE_APP_ATT_NB
+};
+
+/* Button press handler */
+static void button_press_callback(void)
+{
+    rt_kprintf("Button pressed\n");
+    LOG_I("Button pressed via BLE peripheral");
+
+    app_env_t *env = ble_app_get_env();
+    env->data.data++; // Increment counter on each button press
+
+    // Send notification to connected device
+    if (env->is_power_on && env->conn_idx < 0xFF) // Assuming conn_idx is valid if < 0xFF
+    {
+        sibles_value_t value;
+        value.hdl = env->data.srv_handle;
+        value.idx = BLE_APP_CHAR_VALUE;
+        value.len = 4;
+        value.value = (uint8_t *)&env->data.data;
+        sibles_write_value(env->conn_idx, &value);
+        LOG_I("Button press notification sent, value: %d", env->data.data);
+    }
+}
+
+#define app_svc_uuid { \
+    0x73, 0x69, 0x66, 0x6c, \
+    0x69, 0x5f, 0x61, 0x70, \
+    0x70, 0x00, 0x00, 0x00, \
+    0x00, 0x00, 0x00, 0x00 \
+};
+
+#define app_chara_uuid { \
+    0x73, 0x69, 0x66, 0x6c, \
+    0x69, 0x5f, 0x61, 0x70, \
+    0x70, 0x01, 0x00, 0x00, \
+    0x00, 0x00, 0x00, 0x00 \
+}
+
+#define SERIAL_UUID_16(x) {((uint8_t)(x&0xff)),((uint8_t)(x>>8))}
+/* 24 * 1.25 = 30ms */
+#define BLE_APP_HIGH_PERFORMANCE_INTERVAL (24)
+#define BLE_APP_TIMEOUT_INTERVAL (5000)
+
+
 
 static app_env_t g_app_env;
 static rt_mailbox_t g_app_mb;
@@ -519,11 +550,75 @@ ble_common_update_type_t ble_request_public_address(bd_addr_t *addr)
 }
 #endif // NVDS_AUTO_UPDATE_MAC_ADDRESS_ENABLE
 
+/* Button monitoring thread */
+static void button_monitor_thread_entry(void *parameter)
+{
+    rt_kprintf("Button monitoring thread started, pin: %d\n", BUTTON_PIN);
+    
+    // Try different pin modes if INPUT_PULLUP doesn't work
+    rt_pin_mode(BUTTON_PIN, PIN_MODE_INPUT_PULLUP);
+    // Alternative: rt_pin_mode(BUTTON_PIN, PIN_MODE_INPUT);
+    
+    uint8_t last_state = rt_pin_read(BUTTON_PIN);  // Read initial state
+    rt_kprintf("Initial button state: %d\n", last_state);
+    
+    while (1)
+    {
+        uint8_t current_state = rt_pin_read(BUTTON_PIN);
+        
+        // Debug: print state changes
+        if (current_state != last_state)
+        {
+            rt_kprintf("Button state changed: %d -> %d\n", last_state, current_state);
+        }
+        
+        // Detect button press (transition from high to low for pull-up, or low to high for pull-down)
+        if (last_state == 1 && current_state == 0)  // For pull-up configuration
+        {
+            rt_thread_mdelay(50);  // Debounce delay
+            current_state = rt_pin_read(BUTTON_PIN);
+            
+            if (current_state == 0)  // Confirm button still pressed
+            {
+                button_press_callback();
+            }
+        }
+        
+        last_state = current_state;
+        rt_thread_mdelay(100);  // Poll every 100ms for debugging
+    }
+}
+
+/* Initialize button component */
+static void button_init(void)
+{
+    button_thread = rt_thread_create("button",
+                                     button_monitor_thread_entry,
+                                     RT_NULL,
+                                     1024,
+                                     15,
+                                     10);
+    
+    if (button_thread != RT_NULL)
+    {
+        rt_thread_startup(button_thread);
+        LOG_I("Button monitoring thread started");
+    }
+    else
+    {
+        LOG_E("Failed to create button thread");
+    }
+}
+
 int main(void)
 {
     int count = 0;
     app_env_t *env = ble_app_get_env();
     env->mb_handle = rt_mb_create("app", 8, RT_IPC_FLAG_FIFO);
+    
+    /* Initialize button component */
+    button_init();
+    
     sifli_ble_enable();
     env->time_handle  = rt_timer_create("app", app_timeout_handler,  NULL,
                                         rt_tick_from_millisecond(BLE_APP_TIMEOUT_INTERVAL), RT_TIMER_FLAG_SOFT_TIMER);

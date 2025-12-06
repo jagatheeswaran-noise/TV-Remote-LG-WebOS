@@ -18,6 +18,7 @@ int main(void)
     while (1)
     {
         // Delay for 1000 ms to yield CPU time to other threads
+        
         rt_thread_mdelay(1000);
     }
     return 0;

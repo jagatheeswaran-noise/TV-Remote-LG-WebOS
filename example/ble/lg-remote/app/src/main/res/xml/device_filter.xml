@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- USB device filter for Sifli watch -->
+    <!-- Update vendor-id and product-id based on your Sifli device -->
+    <!-- Common UART/USB serial chips: FTDI, CH340, CP210x, etc. -->
+    
+    <!-- FTDI devices -->
+    <usb-device vendor-id="1027" product-id="24577" />
+    
+    <!-- CH340 devices -->
+    <usb-device vendor-id="6790" product-id="29987" />
+    
+    <!-- CP210x devices -->
+    <usb-device vendor-id="4292" product-id="60000" />
+    
+    <!-- Add your Sifli watch's VID/PID here -->
+    <!-- <usb-device vendor-id="XXXX" product-id="XXXX" /> -->
+</resources>

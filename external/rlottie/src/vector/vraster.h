@@ -25,6 +25,7 @@
 #ifndef USING_MINI_RLOTTIE
 #include <future>
 #endif
+#include <memory>
 #include "vglobal.h"
 #include "vrect.h"
 

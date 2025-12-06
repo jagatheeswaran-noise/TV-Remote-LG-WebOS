@@ -161,7 +161,7 @@ int main(void)
         return ret;
     }
     lv_ex_data_pool_init();
-    lottie_setup(lv_scr_act(), NULL);
+    lottie_setup(lv_scr_act(), "/Voice Receiving Animation.json");
 
     while (1)
     {
